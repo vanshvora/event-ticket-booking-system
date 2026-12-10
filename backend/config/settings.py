@@ -153,3 +153,4 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "REST API for event management and ticket booking.",
     "VERSION": "1.0.0",
 }
+AUTH_USER_MODEL = "accounts.User"
