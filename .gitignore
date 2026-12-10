@@ -1,6 +1,24 @@
-node_modules/
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+*.sqlite3
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment
 .env
-*.db
-*.db-journal
+.env.*
+
+!.env.example
+
+# Frontend
+node_modules/
 dist/
 coverage/
+
+# IDE
+.vscode/
+.idea/
