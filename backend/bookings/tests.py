@@ -8,6 +8,7 @@ from django.db import connections
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from bookings.models import Booking
 from events.models import Event
 
 
@@ -46,8 +47,6 @@ def test_booking_records_price_and_reduces_available_seats(event, member):
     response = book(authenticated_client(member), event, {"tickets": 2})
 
     assert response.status_code == 201, response.content
-    from bookings.models import Booking
-
     booking = Booking.objects.get(pk=response.data["id"])
     assert booking.user == member
     assert booking.event == event
@@ -148,3 +147,109 @@ def test_concurrent_requests_cannot_book_the_same_last_seat(event, member):
     assert event.bookings.count() == 1
     event.refresh_from_db()
     assert event.seats_available == 0
+
+
+@pytest.fixture
+def confirmed_booking(event, member):
+    return Booking.objects.create(user=member, event=event, tickets=2, total_price="24.70")
+
+
+def cancel(client, booking):
+    return client.post(f"/api/bookings/{booking.pk}/cancel")
+
+
+def test_history_includes_only_own_bookings_newest_first(confirmed_booking, member, staff, event):
+    cancelled = Booking.objects.create(
+        user=member, event=event, tickets=1, total_price="12.35", status=Booking.Status.CANCELLED
+    )
+    Booking.objects.create(user=staff, event=event, tickets=1, total_price="12.35")
+
+    response = authenticated_client(member).get("/api/bookings/me")
+
+    assert response.status_code == 200
+    assert [row["id"] for row in response.data] == [cancelled.pk, confirmed_booking.pk]
+    assert response.data[0]["status"] == "cancelled"
+    assert response.data[0]["event_name"] == event.name
+    assert response.data[0]["event_starts_at"] == timezone.localtime(event.starts_at).isoformat()
+
+
+def test_history_is_empty_for_a_member_without_bookings(member):
+    response = authenticated_client(member).get("/api/bookings/me")
+
+    assert response.status_code == 200
+    assert response.data == []
+
+
+def test_booking_history_and_cancellation_require_authentication(confirmed_booking):
+    assert APIClient().get("/api/bookings/me").status_code == 401
+    assert cancel(APIClient(), confirmed_booking).status_code == 401
+
+
+def test_owner_can_cancel_and_restore_seats_once(confirmed_booking, event, member):
+    client = authenticated_client(member)
+
+    response = cancel(client, confirmed_booking)
+
+    assert response.status_code == 200
+    assert response.data["status"] == "cancelled"
+    assert response.data["total_price"] == "24.70"
+    assert cancel(client, confirmed_booking).status_code == 409
+    confirmed_booking.refresh_from_db()
+    event.refresh_from_db()
+    assert confirmed_booking.status == "cancelled"
+    assert event.seats_available == 5
+
+
+def test_other_member_cannot_cancel_booking(confirmed_booking, staff, event):
+    response = cancel(authenticated_client(staff), confirmed_booking)
+
+    assert response.status_code == 404
+    assert "detail" in response.json()
+
+    confirmed_booking.refresh_from_db()
+    event.refresh_from_db()
+    assert confirmed_booking.status == "confirmed"
+    assert event.seats_available == 3
+
+
+def test_started_event_booking_cannot_be_cancelled(confirmed_booking, member, event):
+    event.starts_at = timezone.now() - timedelta(minutes=1)
+    event.save(update_fields=["starts_at"])
+
+    assert cancel(authenticated_client(member), confirmed_booking).status_code == 409
+    confirmed_booking.refresh_from_db()
+    event.refresh_from_db()
+    assert confirmed_booking.status == "confirmed"
+    assert event.seats_available == 3
+
+
+def test_cancellation_rolls_back_if_returned_seats_exceed_the_limit(confirmed_booking, member, event):
+    event.seats_available = 2_147_483_647
+    event.save(update_fields=["seats_available"])
+
+    assert cancel(authenticated_client(member), confirmed_booking).status_code == 409
+    confirmed_booking.refresh_from_db()
+    event.refresh_from_db()
+    assert confirmed_booking.status == "confirmed"
+    assert event.seats_available == 2_147_483_647
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_cancellations_restore_seats_once(confirmed_booking, member, event):
+    start = Barrier(2, timeout=10)
+
+    def request_cancellation():
+        try:
+            client = authenticated_client(member)
+            start.wait()
+            return cancel(client, confirmed_booking).status_code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        requests = [workers.submit(request_cancellation) for _ in range(2)]
+        results = [request.result() for request in requests]
+
+    assert sorted(results) == [200, 409]
+    event.refresh_from_db()
+    assert event.seats_available == 5
