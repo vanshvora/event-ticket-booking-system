@@ -216,3 +216,27 @@ class TestLoginAPI:
         )
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_current_account_requires_authentication(api_client):
+    assert api_client.get("/api/auth/me").status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("is_staff", [False, True])
+def test_current_account_returns_own_profile_and_role(api_client, is_staff):
+    account = User.objects.create_user(
+        email="viewer@example.com", first_name="View", last_name="User", is_staff=is_staff
+    )
+    api_client.force_authenticate(account)
+
+    response = api_client.get("/api/auth/me")
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data == {
+        "id": account.pk,
+        "email": "viewer@example.com",
+        "first_name": "View",
+        "last_name": "User",
+        "is_staff": is_staff,
+    }
