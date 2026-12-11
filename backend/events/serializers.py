@@ -2,6 +2,21 @@ from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
 from .models import Event
+from .services import MAX_SEATS
+
+
+class PositiveWholeNumberField(serializers.IntegerField):
+    def __init__(self, **kwargs):
+        super().__init__(min_value=1, max_value=MAX_SEATS, **kwargs)
+
+    def to_internal_value(self, data):
+        if type(data) is not int:
+            self.fail("invalid")
+        return super().to_internal_value(data)
+
+
+class AddSeatsSerializer(serializers.Serializer):
+    seats = PositiveWholeNumberField()
 
 
 class EventSerializer(serializers.ModelSerializer):

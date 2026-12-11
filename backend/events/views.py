@@ -1,9 +1,31 @@
+from django.db.models.deletion import ProtectedError
 from django.utils import timezone
-from rest_framework import mixins, viewsets
+from drf_spectacular.utils import extend_schema
+from rest_framework import generics, mixins, status, viewsets
+from rest_framework.exceptions import APIException
 from rest_framework.permissions import IsAdminUser, IsAuthenticated
+from rest_framework.response import Response
 
 from .models import Event
-from .serializers import EventSerializer
+from .serializers import AddSeatsSerializer, EventSerializer
+from .services import add_seats
+
+
+class EventHasBookings(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = "An event with bookings cannot be deleted."
+
+
+class AddSeatsView(generics.GenericAPIView):
+    permission_classes = (IsAdminUser,)
+    serializer_class = AddSeatsSerializer
+
+    @extend_schema(responses={200: EventSerializer})
+    def post(self, request, event_id):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        event = add_seats(event_id, serializer.validated_data["seats"])
+        return Response(EventSerializer(event).data)
 
 
 class EventViewSet(
@@ -27,3 +49,9 @@ class EventViewSet(
         if self.action == "list":
             return queryset.filter(starts_at__gt=timezone.now()).order_by("starts_at", "pk")
         return queryset
+
+    def perform_destroy(self, instance):
+        try:
+            super().perform_destroy(instance)
+        except ProtectedError as exc:
+            raise EventHasBookings() from exc
