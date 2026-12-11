@@ -51,3 +51,10 @@ class RegistrationSerializer(serializers.ModelSerializer):
 class LoginSerializer(TokenObtainPairSerializer):
     def validate_email(self, email):
         return User.objects.normalize_email(email)
+
+
+class CurrentAccountSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ("id", "email", "first_name", "last_name", "is_staff")
+        read_only_fields = fields

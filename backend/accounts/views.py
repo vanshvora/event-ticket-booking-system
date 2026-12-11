@@ -1,8 +1,8 @@
-from rest_framework.generics import CreateAPIView
-from rest_framework.permissions import AllowAny
+from rest_framework.generics import CreateAPIView, RetrieveAPIView
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework_simplejwt.views import TokenObtainPairView
 
-from .serializers import LoginSerializer, RegistrationSerializer
+from .serializers import CurrentAccountSerializer, LoginSerializer, RegistrationSerializer
 
 
 class RegistrationView(CreateAPIView):
@@ -13,3 +13,11 @@ class RegistrationView(CreateAPIView):
 
 class LoginView(TokenObtainPairView):
     serializer_class = LoginSerializer
+
+
+class CurrentAccountView(RetrieveAPIView):
+    permission_classes = (IsAuthenticated,)
+    serializer_class = CurrentAccountSerializer
+
+    def get_object(self):
+        return self.request.user
