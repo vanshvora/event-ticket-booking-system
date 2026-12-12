@@ -65,7 +65,8 @@ def _reserve_and_record(event_id, user, tickets):
 @transaction.atomic
 def _cancel_and_restore(booking_id, user):
     bookings = Booking.objects.filter(pk=booking_id, user=user)
-    cancelled = bookings.filter(status=Booking.Status.CONFIRMED, event__starts_at__gt=Now()).update(
+    upcoming_events = Event.objects.filter(starts_at__gt=Now()).values("pk")
+    cancelled = bookings.filter(status=Booking.Status.CONFIRMED, event_id__in=upcoming_events).update(
         status=Booking.Status.CANCELLED
     )
     booking = get_object_or_404(bookings)

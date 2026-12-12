@@ -1,0 +1,37 @@
+name: afterhours-dev
+services:
+  backend:
+    build: ./backend
+    command: ["sh", "-c", "python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8000"]
+    environment:
+      SECRET_KEY: ${AFTERHOURS_DEV_SECRET_KEY:-afterhours-docker-local-development-only-7mjM9vP2}
+      DEBUG: "True"
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,backend
+      DJANGO_DB_PATH: /data/db.sqlite3
+    ports:
+      - "127.0.0.1:${AFTERHOURS_API_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+      - sqlite:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  frontend:
+    build: ./frontend
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--strictPort"]
+    environment:
+      API_PROXY_TARGET: http://backend:8000
+      VITE_API_BASE_URL: ""
+    ports:
+      - "127.0.0.1:${AFTERHOURS_WEB_PORT:-5173}:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend_dependencies:/app/node_modules
+    depends_on:
+      backend:
+        condition: service_healthy
+volumes:
+  sqlite:
+  frontend_dependencies:
