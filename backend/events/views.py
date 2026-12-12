@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 
 from .models import Event
-from .serializers import AddSeatsSerializer, EventSerializer
+from .serializers import AddSeatsSerializer, EventMetadataSerializer, EventSerializer
 from .services import add_seats
 
 
@@ -28,8 +28,15 @@ class AddSeatsView(generics.GenericAPIView):
         return Response(EventSerializer(event).data)
 
 
+class EventManagementListView(generics.ListAPIView):
+    permission_classes = (IsAdminUser,)
+    queryset = Event.objects.order_by("starts_at", "pk")
+    serializer_class = EventSerializer
+
+
 class EventViewSet(
     mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
     mixins.CreateModelMixin,
     mixins.UpdateModelMixin,
     mixins.DestroyModelMixin,
@@ -40,9 +47,14 @@ class EventViewSet(
     filterset_class = None
 
     def get_permissions(self):
-        if self.action in {"create", "update", "destroy"}:
+        if self.action in {"create", "update", "partial_update", "destroy"}:
             return [IsAdminUser()]
         return [IsAuthenticated()]
+
+    def get_serializer_class(self):
+        if self.action == "partial_update":
+            return EventMetadataSerializer
+        return super().get_serializer_class()
 
     def get_queryset(self):
         queryset = super().get_queryset()

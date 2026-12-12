@@ -7,7 +7,7 @@ export default defineConfig({
   webServer: [
     {
       command: `"${process.env.E2E_PYTHON || 'python'}" -B e2e/backend.py`,
-      url: 'http://127.0.0.1:8765/api/auth/register',
+      url: 'http://127.0.0.1:8765/api/auth/me',
       timeout: 45000,
       reuseExistingServer: false,
     },

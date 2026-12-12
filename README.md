@@ -46,3 +46,33 @@ Run the backend tests from `backend`.
 ```powershell
 .\venv\Scripts\python.exe -m pytest
 ```
+
+## Run Afterhours locally
+
+Start Django using the backend instructions above. Open a second terminal from the repository root and run the frontend.
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Open http://127.0.0.1:5173. Sign in with a staff account to create an event and manage seat inventory. Use a separate browser session or sign out and register a regular account to test booking and cancellation.
+
+Vite proxies `/api` to Django at `http://127.0.0.1:8000` by default. To use a different backend when building for a host, set `VITE_API_BASE_URL` to the backend origin before running `npm run build`. For a same-origin deployment, route `/api` to Django and serve `frontend/dist` for the app.
+
+Set `DEBUG=False` and use a production secret for hosted Django. Set `DJANGO_ALLOWED_HOSTS` and `DJANGO_CORS_ALLOWED_ORIGINS` to comma-separated lists for the deployed domains. Set `DJANGO_DB_PATH` to a SQLite file on a persistent volume. The React app uses `GET /api/events/{id}` for direct links, `GET /api/events/manage` for staff inventory, and `PATCH /api/events/{id}` for staff metadata edits. Use the seat endpoint to increase inventory independently.
+
+From `frontend`, run `npm test`, `npm run lint`, and `npm run build`. To run the browser tests in PowerShell against an isolated Django database, use the local backend virtual environment and installed Microsoft Edge.
+
+```powershell
+$env:E2E_PYTHON = '../backend/venv/Scripts/python.exe'
+$env:E2E_PREVIEW = '1'
+npm run test:e2e
+```
+
+## My AI Usage
+
+I used ChatGPT through Codex to help plan and implement the backend, write tests, investigate failures, and build and test the React frontend. I used ImageGen to create two original editorial photographs for Afterhours. The app uses them as category illustrations for events whose API records have no artwork field.
+
+Codex ran the failing tests before the catalog implementation, exercised booking and cancellation in a browser against an isolated Django database, and checked the production build. I use these checks to verify behavior, while visual feedback and deployment decisions remain my responsibility. The Git history records the development steps and co-author disclosures. The assessment's chat-history submission should use the original exports or share links in `prompts/`.

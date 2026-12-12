@@ -28,6 +28,7 @@ test('a buyer can find, book and cancel an event created by staff', async ({ pag
   await page.getByRole('button', { name: 'Save event' }).click()
   await expect(page.getByText('Blue Room Jazz Live', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL(/#\/$/)
 
   await page.getByRole('link', { name: 'Create an account' }).first().click()
   await page.getByLabel('Email').fill(`buyer-${code}@afterhours.test`)
@@ -35,7 +36,9 @@ test('a buyer can find, book and cancel an event created by staff', async ({ pag
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('link', { name: 'My bookings' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Manage events' })).toHaveCount(0)
+  const results = page.waitForResponse((response) => response.url().includes('/api/events/search?name=Blue+Room'))
   await page.getByRole('searchbox', { name: 'Search by name' }).fill('Blue Room')
+  expect((await results).status()).toBe(200)
   await page.getByRole('link', { name: /Blue Room Jazz Live/ }).click()
   await page.getByLabel('Ticket quantity').fill('2')
   await page.getByRole('button', { name: 'Confirm booking' }).click()
@@ -49,6 +52,31 @@ test('a buyer can find, book and cancel an event created by staff', async ({ pag
   await expect(page.getByRole('button', { name: 'Cancel booking' })).toHaveCount(0)
 })
 
+test('staff can delete an unbooked event from the management page', async ({ page, request }) => {
+  const response = await request.post('/api/auth/login', {
+    data: { email: 'staff@afterhours.test', password: 'StaffE2e!5724' },
+  })
+  expect(response.ok()).toBeTruthy()
+  const { access } = await response.json()
+  const created = await request.post('/api/events', {
+    headers: { Authorization: `Bearer ${access}` },
+    data: {
+      event_code: 'DELETE-UI', name: 'Delete browser event', venue: 'Main Hall', category: 'Live',
+      starts_at: new Date(Date.now() + 86400_000).toISOString(), ticket_price: '15.00', seats_available: 5,
+    },
+  })
+  expect(created.status()).toBe(201)
+  await page.goto('/#/manage')
+  await page.getByLabel('Email').fill('staff@afterhours.test')
+  await page.getByLabel('Password', { exact: true }).fill('StaffE2e!5724')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  const row = page.getByRole('listitem').filter({ hasText: 'Delete browser event' })
+  await row.getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm deletion' }).click()
+  await expect(page.getByText('Event deleted.')).toBeVisible()
+  await expect(row).toHaveCount(0)
+})
+
 test('guest navigation fits a small mobile viewport and protects account routes', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/#/bookings')
@@ -56,4 +84,34 @@ test('guest navigation fits a small mobile viewport and protects account routes'
   await page.getByRole('link', { name: 'Afterhours home' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+})
+
+test('landing page loads the responsive hero without blocking on an API request', async ({ browser }) => {
+  for (const width of [1440, 375]) {
+    const context = await browser.newContext({
+      baseURL: 'http://127.0.0.1:5173',
+      viewport: { width, height: 900 },
+    })
+    const page = await context.newPage()
+    const apiRequests: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('/api/')) apiRequests.push(request.url())
+    })
+    try {
+      await page.goto('/')
+      const assets = await page.locator('.hero img').evaluate(async (image: HTMLImageElement) => {
+        await image.decode()
+        const hero = performance.getEntriesByName(image.currentSrc)[0] as PerformanceResourceTiming
+        const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
+        return { heroBytes: hero.encodedBodySize, pageLoadMs: Math.round(navigation.loadEventEnd), source: image.currentSrc }
+      })
+      expect(assets.source).toContain(width === 375 ? 'afterhours-small.webp' : 'afterhours.webp')
+      expect(apiRequests).toHaveLength(0)
+      expect(assets.heroBytes).toBeGreaterThan(0)
+      expect(assets.heroBytes).toBeLessThan(width === 375 ? 40_000 : 80_000)
+      console.log(`Landing page ${width}px: ${assets.heroBytes} B hero, ${assets.pageLoadMs} ms load event`)
+    } finally {
+      await context.close()
+    }
+  }
 })
