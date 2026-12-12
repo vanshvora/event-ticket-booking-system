@@ -9,6 +9,10 @@ load_dotenv(BASE_DIR / ".env")
 SECRET_KEY = os.environ["SECRET_KEY"]
 
 DEBUG = os.getenv("DEBUG", "False").lower() == "true"
+EMAIL_VERIFICATION_REQUIRED = os.getenv("EMAIL_VERIFICATION_REQUIRED", "False").lower() == "true"
+AFTERHOURS_EMAIL_FROM = os.getenv("AFTERHOURS_EMAIL_FROM", "Afterhours <no-reply@afterhours.invalid>")
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
+ALLOW_CONSOLE_AUTH_EMAIL = True
 
 
 def comma_separated_env(name, default):
@@ -147,6 +151,7 @@ SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
     "AUTH_HEADER_TYPES": ("Bearer",),
+    "CHECK_REVOKE_TOKEN": True,
 }
 CORS_ALLOWED_ORIGINS = comma_separated_env(
     "DJANGO_CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"

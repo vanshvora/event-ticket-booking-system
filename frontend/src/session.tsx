@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ApiError, createApiClient } from './api'
-import type { Account, Credentials, Tokens } from './api'
+import type { Account, AccountTokens, Credentials, Tokens } from './api'
 
 type Session = {
   api: ReturnType<typeof createApiClient>
@@ -10,6 +10,7 @@ type Session = {
   expired: boolean
   sessionError: string
   signIn: (data: Credentials) => Promise<void>
+  startSession: (data: AccountTokens) => Promise<void>
   signOut: () => void
   retrySession: () => void
 }
@@ -70,11 +71,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [api, storage, attempt])
 
   async function signIn(data: Credentials) {
-    const tokens = await api.login(data)
+    await startSession(await api.login(data))
+  }
+
+  async function startSession({ access, refresh, account: profile }: AccountTokens) {
     api.clearCache()
-    storage.set(tokens)
+    storage.set({ access, refresh })
     try {
-      setAccount(await api.profile())
+      setAccount(profile ?? await api.profile())
       setSessionError('')
       setExpired(false)
     } catch (error) {
@@ -99,7 +103,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setAttempt((value) => value + 1)
   }
 
-  return <SessionContext.Provider value={{ api, account, checking, expired, sessionError, signIn, signOut, retrySession }}>
+  return <SessionContext.Provider value={{ api, account, checking, expired, sessionError, signIn, startSession, signOut, retrySession }}>
     {children}
   </SessionContext.Provider>
 }

@@ -21,6 +21,12 @@ Import the repository as a Render Blueprint using [render.yaml](render.yaml), or
 
 The build gathers Django's static assets. Startup runs Django migrations against the configured database and starts Gunicorn. Verify the database identity before the first deployment. Check `/healthz` on the Render URL before connecting the frontend.
 
+## Authentication email
+
+Verify an Afterhours sender in Brevo. In Render, set `BREVO_API_KEY` as a secret, set `AFTERHOURS_EMAIL_FROM` to the verified sender address, and set `EMAIL_VERIFICATION_REQUIRED=True` to require email confirmation for new accounts. Password reset also uses Brevo. Ordinary sign-in continues to use email and password. Existing users keep their accounts and roles, but must sign in again once the password-bound token policy is deployed.
+
+For local development, enable `EMAIL_VERIFICATION_REQUIRED=True` in `backend/.env` and leave `BREVO_API_KEY` unset to read test codes in the Django terminal. Never use the local console delivery mode in production.
+
 ## Vercel
 
 Import the same repository into a dedicated project and set its Root Directory to `frontend`. Set `VITE_API_BASE_URL` to the Render HTTPS origin and build using the Vite settings in [frontend/vercel.json](frontend/vercel.json). The browser receives this variable in the build, so it must contain only the public API origin. Set Django's allowed CORS origin to the exact Vercel application origin before testing registration and login.

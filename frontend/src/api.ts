@@ -2,6 +2,10 @@ export type Tokens = { access: string; refresh: string }
 export type Account = { id: number; email: string; first_name: string; last_name: string; is_staff: boolean }
 export type Credentials = { email: string; password: string }
 export type Registration = Credentials & { first_name: string; last_name: string }
+export type AccountTokens = Tokens & { account?: Account }
+export type RegistrationResult = Omit<Account, 'is_staff'> | {
+  verification_required: true; challenge: string; email: string
+}
 export type EventMetadata = {
   event_code: string; name: string; venue: string; category: string;
   starts_at: string; ticket_price: string
@@ -56,13 +60,18 @@ export function createApiClient(base: string, storage: TokenStorage, fetcher = g
     try {
       response = await fetcher(root + path, {
         method, headers, body: data === undefined ? undefined : JSON.stringify(data),
+        signal: AbortSignal.timeout(75_000),
       })
-    } catch {
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'TimeoutError') {
+        throw new ApiError(0, 'Afterhours took too long to respond. Try again in a moment.')
+      }
       throw new ApiError(0, 'Could not reach Afterhours. Check your connection and try again.')
     }
     const body: unknown = response.status === 204 ? undefined : await response.json().catch(() => undefined)
     if (!response.ok) {
-      throw new ApiError(response.status, errorText(body) || `The request failed (${response.status}).`)
+      const detail = body && typeof body === 'object' && 'detail' in body ? errorText(body.detail) : errorText(body)
+      throw new ApiError(response.status, detail || `The request failed (${response.status}).`)
     }
     return body as T
   }
@@ -116,9 +125,21 @@ export function createApiClient(base: string, storage: TokenStorage, fetcher = g
     return result
   }
 
+  let warmed = false
   return {
-    register: (form: Registration) => send<Omit<Account, 'is_staff'>>('/api/auth/register', 'POST', form),
-    login: (form: Credentials) => send<Tokens>('/api/auth/login', 'POST', form),
+    warmAuth() {
+      if (!root || warmed) return
+      warmed = true
+      void send('/healthz', 'GET').catch(() => { warmed = false })
+    },
+    register: (form: Registration) => send<RegistrationResult>('/api/auth/register', 'POST', form),
+    login: (form: Credentials) => send<AccountTokens>('/api/auth/login?include=account', 'POST', form),
+    verifyEmail: (challenge: string, code: string) =>
+      send<AccountTokens>('/api/auth/verify-email', 'POST', { challenge, code }),
+    resendEmail: (challenge: string) => send<void>('/api/auth/resend-email-code', 'POST', { challenge }),
+    forgotPassword: (email: string) => send<{ challenge: string }>('/api/auth/forgot-password', 'POST', { email }),
+    resetPassword: (challenge: string, code: string, password: string) =>
+      send<void>('/api/auth/reset-password', 'POST', { challenge, code, password }),
     profile: () => authorized<Account>('/api/auth/me'),
     clearCache: () => cachedEvents.clear(),
     events(filters: Filters = {}, fresh = false) {

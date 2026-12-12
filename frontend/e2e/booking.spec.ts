@@ -1,4 +1,22 @@
 import { expect, test } from '@playwright/test'
+import { readdir, readFile } from 'node:fs/promises'
+
+async function mailedCode(email: string, subject: string) {
+  const mailbox = '.npm-cache/e2e-mail'
+  let code: string | undefined
+  await expect.poll(async () => {
+    const files = await readdir(mailbox).catch(() => [])
+    for (const file of files.reverse()) {
+      const mail = await readFile(`${mailbox}/${file}`, 'utf8')
+      if (mail.includes(`To: ${email}`) && mail.includes(`Subject: ${subject}`)) {
+        code = mail.match(/code is (\d{6})/)?.[1]
+        if (code) return true
+      }
+    }
+    return false
+  }).toBe(true)
+  return code!
+}
 
 test('a buyer can find, book and cancel an event created by staff', async ({ page }) => {
   const future = new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 16)
@@ -31,9 +49,12 @@ test('a buyer can find, book and cancel an event created by staff', async ({ pag
   await expect(page).toHaveURL(/#\/$/)
 
   await page.getByRole('link', { name: 'Create an account' }).first().click()
-  await page.getByLabel('Email').fill(`buyer-${code}@afterhours.test`)
+  const buyerEmail = `buyer-${code}@afterhours.test`
+  await page.getByLabel('Email').fill(buyerEmail)
   await page.getByLabel('Password', { exact: true }).fill('Drums!Buyer9624')
   await page.getByRole('button', { name: 'Create account' }).click()
+  await page.getByLabel('Verification code').fill(await mailedCode(buyerEmail, 'Your Afterhours email verification code'))
+  await page.getByRole('button', { name: 'Verify email' }).click()
   await expect(page.getByRole('link', { name: 'My bookings' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Manage events' })).toHaveCount(0)
   const results = page.waitForResponse((response) => response.url().includes('/api/events/search?name=Blue+Room'))
@@ -50,6 +71,29 @@ test('a buyer can find, book and cancel an event created by staff', async ({ pag
   await page.getByRole('button', { name: 'Confirm cancellation' }).click()
   await expect(page.getByText('Cancelled', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cancel booking' })).toHaveCount(0)
+})
+
+test('forgot password emails a code and lets staff sign in again without an OTP', async ({ page }) => {
+  const email = 'reset-staff@afterhours.test'
+  const password = 'StaffChanged!842r'
+  await page.goto('/#/login')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill('wrong-password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Email or password is incorrect.')
+  await page.getByRole('link', { name: 'Forgot password?' }).click()
+  await page.getByLabel('Email').fill(email)
+  await page.getByRole('button', { name: 'Send reset code' }).click()
+  await page.getByLabel('Reset code').fill(await mailedCode(email, 'Your Afterhours password reset code'))
+  await page.getByLabel('New password', { exact: true }).fill(password)
+  await page.getByLabel('Confirm new password').fill(password)
+  await page.getByRole('button', { name: 'Save new password' }).click()
+  await expect(page.getByRole('heading', { name: 'Password updated' })).toBeVisible()
+  await page.locator('main').getByRole('link', { name: 'Sign in' }).click()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('link', { name: 'Manage events' })).toBeVisible()
 })
 
 test('staff can delete an unbooked event from the management page', async ({ page, request }) => {

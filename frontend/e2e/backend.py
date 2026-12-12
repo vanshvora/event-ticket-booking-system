@@ -15,6 +15,14 @@ from django.conf import settings
 with TemporaryDirectory(prefix="afterhours-e2e-") as directory:
     settings.DATABASES["default"]["NAME"] = Path(directory) / "e2e.sqlite3"
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+    settings.BREVO_API_KEY = ""
+    settings.EMAIL_VERIFICATION_REQUIRED = True
+    settings.MAILERS = {
+        "default": {
+            "BACKEND": "django.core.mail.backends.filebased.EmailBackend",
+            "OPTIONS": {"file_path": str(Path(".npm-cache/e2e-mail").resolve())},
+        },
+    }
     django.setup()
     from django.contrib.auth import get_user_model
     from django.core.management import call_command
@@ -22,5 +30,8 @@ with TemporaryDirectory(prefix="afterhours-e2e-") as directory:
     call_command("migrate", verbosity=0)
     get_user_model().objects.create_superuser(
         email="staff@afterhours.test", password="StaffE2e!5724"
+    )
+    get_user_model().objects.create_superuser(
+        email="reset-staff@afterhours.test", password="StaffE2e!5724"
     )
     call_command("runserver", "127.0.0.1:8765", use_reloader=False, verbosity=0)

@@ -30,6 +30,9 @@ DATABASES = {
     },
 }
 DEBUG = False
+ALLOW_CONSOLE_AUTH_EMAIL = False
+if (EMAIL_VERIFICATION_REQUIRED or BREVO_API_KEY) and (not BREVO_API_KEY or not os.getenv("AFTERHOURS_EMAIL_FROM")):  # noqa: F405
+    raise ValueError("Live authentication email requires BREVO_API_KEY and AFTERHOURS_EMAIL_FROM.")
 ROOT_URLCONF = "config.production_urls"
 external_host = os.getenv("RENDER_EXTERNAL_HOSTNAME")
 if external_host:

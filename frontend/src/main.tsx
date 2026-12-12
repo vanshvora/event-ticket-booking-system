@@ -9,6 +9,7 @@ import { Empty, Feedback } from './ui'
 import './styles.css'
 
 const AuthPage = lazy(() => import('./auth-page'))
+const ForgotPassword = lazy(() => import('./forgot-password'))
 const EventDetails = lazy(() => import('./event-details'))
 const BookingsPage = lazy(() => import('./bookings-page'))
 const AdminPage = lazy(() => import('./admin-page'))
@@ -80,6 +81,7 @@ function App() {
         <Routes>
           <Route path="/" element={<Discover />} />
           <Route path="/login" element={<AuthPage key="login" />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/register" element={<AuthPage key="register" register />} />
           <Route path="/sign-out" element={<SignOut />} />
           <Route path="/events/:id" element={<Protected><EventDetails /></Protected>} />
