@@ -1,31 +1,13 @@
 from datetime import datetime, time, timedelta
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.test import APIClient
 
 
 EVENTS_URL = "/api/events"
 SEARCH_URL = "/api/events/search"
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def member_client():
-    user = get_user_model().objects.create_user(email="member@example.com")
-    client = APIClient()
-    client.force_authenticate(user=user)
-    return client
-
-
-@pytest.fixture
-def admin_client():
-    admin = get_user_model().objects.create_superuser(email="staff@example.com")
-    client = APIClient()
-    client.force_authenticate(user=admin)
-    return client
 
 
 @pytest.fixture
@@ -44,9 +26,9 @@ def event_data():
 
 
 @pytest.fixture
-def create_event(admin_client, event_data):
+def create_event(staff_client, event_data):
     def create(**changes):
-        response = admin_client.post(EVENTS_URL, {**event_data, **changes}, format="json")
+        response = staff_client.post(EVENTS_URL, {**event_data, **changes}, format="json")
         assert response.status_code == status.HTTP_201_CREATED, response.content
         return response.data
 
@@ -63,8 +45,8 @@ def create_event(admin_client, event_data):
         ("delete", f"{EVENTS_URL}/1"),
     ],
 )
-def test_event_routes_require_authentication(method, url):
-    response = getattr(APIClient(), method)(url)
+def test_event_routes_require_authentication(api_client, method, url):
+    response = getattr(api_client, method)(url)
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
@@ -88,47 +70,47 @@ def test_admin_creates_event(member_client, create_event, event_data):
     assert response.data == [{"id": created["id"], **event_data}]
 
 
-def test_admin_updates_event(admin_client, create_event, event_data):
+def test_admin_updates_event(staff_client, create_event, event_data):
     event = create_event()
     updated = {**event_data, "name": "Jazz Encore", "ticket_price": "30.00"}
 
-    response = admin_client.put(f"{EVENTS_URL}/{event['id']}", updated, format="json")
+    response = staff_client.put(f"{EVENTS_URL}/{event['id']}", updated, format="json")
 
     assert response.status_code == status.HTTP_200_OK
     assert response.data == {"id": event["id"], **updated}
 
 
-def test_admin_deletes_event(admin_client, member_client, create_event):
+def test_admin_deletes_event(staff_client, member_client, create_event):
     event = create_event()
 
-    response = admin_client.delete(f"{EVENTS_URL}/{event['id']}")
+    response = staff_client.delete(f"{EVENTS_URL}/{event['id']}")
 
     assert response.status_code == status.HTTP_204_NO_CONTENT
     assert member_client.get(EVENTS_URL).data == []
 
 
-def test_create_rejects_duplicate_event_code(admin_client, create_event, event_data):
+def test_create_rejects_duplicate_event_code(staff_client, create_event, event_data):
     create_event()
 
-    response = admin_client.post(EVENTS_URL, event_data, format="json")
+    response = staff_client.post(EVENTS_URL, event_data, format="json")
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert "event_code" in response.data
 
 
-def test_update_rejects_duplicate_event_code(admin_client, create_event, event_data):
+def test_update_rejects_duplicate_event_code(staff_client, create_event, event_data):
     create_event()
     other = create_event(event_code="OTHER")
 
-    response = admin_client.put(f"{EVENTS_URL}/{other['id']}", event_data, format="json")
+    response = staff_client.put(f"{EVENTS_URL}/{other['id']}", event_data, format="json")
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert "event_code" in response.data
 
 
 @pytest.mark.parametrize(("field", "value"), [("ticket_price", "-0.01"), ("seats_available", -1)])
-def test_create_rejects_negative_price_or_seat_count(admin_client, event_data, field, value):
-    response = admin_client.post(EVENTS_URL, {**event_data, field: value}, format="json")
+def test_create_rejects_negative_price_or_seat_count(staff_client, event_data, field, value):
+    response = staff_client.post(EVENTS_URL, {**event_data, field: value}, format="json")
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert field in response.data
