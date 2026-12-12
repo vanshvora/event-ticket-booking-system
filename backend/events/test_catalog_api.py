@@ -50,3 +50,31 @@ def test_staff_management_list_includes_past_events(past_event):
 
 def test_regular_account_cannot_open_staff_management_list():
     assert client_for_staff(False).get("/api/events/manage").status_code == 403
+
+
+def test_staff_metadata_edit_preserves_inventory(past_event):
+    client = client_for_staff(True)
+    Event.objects.filter(pk=past_event.pk).update(seats_available=2)
+    response = client.patch(f"/api/events/{past_event.pk}", {"name": "Updated"}, format="json")
+
+    assert response.status_code == 200
+    past_event.refresh_from_db()
+    assert past_event.name == "Updated"
+    assert past_event.seats_available == 2
+
+
+def test_metadata_edit_rejects_stock_updates(past_event):
+    response = client_for_staff(True).patch(
+        f"/api/events/{past_event.pk}", {"seats_available": 10}, format="json"
+    )
+
+    assert response.status_code == 400
+    assert "seats_available" in response.data
+
+
+def test_metadata_edit_requires_staff(past_event):
+    response = client_for_staff(False).patch(
+        f"/api/events/{past_event.pk}", {"name": "Updated"}, format="json"
+    )
+
+    assert response.status_code == 403
