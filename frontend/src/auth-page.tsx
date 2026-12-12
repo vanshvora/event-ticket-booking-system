@@ -29,6 +29,11 @@ export default function AuthPage({ register = false }: { register?: boolean }) {
     const form = new FormData(event.currentTarget)
     const email = String(form.get('email')).trim()
     const password = String(form.get('password'))
+    const confirmation = String(form.get('confirm_password'))
+    if (register && !created && !pending && password !== confirmation) {
+      setError('The passwords don’t match.')
+      return
+    }
     setSlow(false)
     setBusy(true)
     setError('')
@@ -38,7 +43,10 @@ export default function AuthPage({ register = false }: { register?: boolean }) {
         return
       }
       if (register && !created) {
-        const result = await api.register({ email, password, first_name: String(form.get('first_name')), last_name: String(form.get('last_name')) })
+        const result = await api.register({
+          email, password, confirm_password: confirmation,
+          first_name: String(form.get('first_name')), last_name: String(form.get('last_name')),
+        })
         if ('verification_required' in result) {
           setPending(result)
           return
@@ -87,6 +95,8 @@ export default function AuthPage({ register = false }: { register?: boolean }) {
               <label>Email<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
               <label>Password<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'}
                 minLength={register ? 8 : undefined} required /></label>
+              {register && !created && <label>Confirm password<input name="confirm_password" type="password"
+                autoComplete="new-password" minLength={8} required /></label>}
             </>}
           {!register && <Link className="text-link" to="/forgot-password">Forgot password?</Link>}
           {created && <Feedback>Account created. You can retry signing in below.</Feedback>}

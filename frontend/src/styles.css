@@ -86,12 +86,14 @@ main:focus { outline: none; }
 .filters summary::-webkit-details-marker { display: none; }
 .filter-fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .75rem; padding-bottom: 1rem; }
 .filter-fields label, .field-stack label { display: grid; gap: .4rem; font-size: .9rem; font-weight: 700; }
-.filter-fields input, .field-stack input {
+.filter-fields input, .filter-fields select, .field-stack input {
   width: 100%; min-width: 0; min-height: 44px; color: var(--ink); background: #fffdf7;
   border: 1px solid #827b6d; padding: .65rem .7rem; font-size: 1rem;
 }
 .event-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
-.event-card { min-width: 0; display: block; border-bottom: 1px solid var(--ink); }
+.event-card { min-width: 0; display: grid; grid-template-rows: 1fr auto; border-bottom: 1px solid var(--ink); }
+.event-card-details { display: block; }
+.event-book { justify-self: start; margin-bottom: .9rem; }
 .artwork { position: relative; aspect-ratio: 10 / 7; overflow: hidden; isolation: isolate; background: #602016; }
 .artwork-cool { background: #1b286a; }
 .artwork img { width: 100%; height: 100%; object-fit: cover; transition: transform .25s ease; }

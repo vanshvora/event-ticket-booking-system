@@ -34,6 +34,7 @@ class EmailVerification(models.Model):
     failed_attempts = models.PositiveSmallIntegerField(default=0)
     sends = models.PositiveSmallIntegerField(default=1)
     consumed_at = models.DateTimeField(null=True)
+    reset_token_digest = models.CharField(max_length=64, blank=True, default="")
 
     class Meta:
         constraints = [

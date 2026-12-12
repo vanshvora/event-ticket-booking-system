@@ -1,7 +1,7 @@
 export type Tokens = { access: string; refresh: string }
 export type Account = { id: number; email: string; first_name: string; last_name: string; is_staff: boolean }
 export type Credentials = { email: string; password: string }
-export type Registration = Credentials & { first_name: string; last_name: string }
+export type Registration = Credentials & { first_name: string; last_name: string; confirm_password: string }
 export type AccountTokens = Tokens & { account?: Account }
 export type RegistrationResult = Omit<Account, 'is_staff'> | {
   verification_required: true; challenge: string; email: string
@@ -138,8 +138,10 @@ export function createApiClient(base: string, storage: TokenStorage, fetcher = g
       send<AccountTokens>('/api/auth/verify-email', 'POST', { challenge, code }),
     resendEmail: (challenge: string) => send<void>('/api/auth/resend-email-code', 'POST', { challenge }),
     forgotPassword: (email: string) => send<{ challenge: string }>('/api/auth/forgot-password', 'POST', { email }),
-    resetPassword: (challenge: string, code: string, password: string) =>
-      send<void>('/api/auth/reset-password', 'POST', { challenge, code, password }),
+    verifyResetCode: (challenge: string, code: string) =>
+      send<{ reset_token: string }>('/api/auth/verify-reset-code', 'POST', { challenge, code }),
+    resetPassword: (challenge: string, reset_token: string, password: string, confirm_password: string) =>
+      send<void>('/api/auth/reset-password', 'POST', { challenge, reset_token, password, confirm_password }),
     profile: () => authorized<Account>('/api/auth/me'),
     clearCache: () => cachedEvents.clear(),
     events(filters: Filters = {}, fresh = false) {

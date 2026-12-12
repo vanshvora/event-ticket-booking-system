@@ -54,6 +54,21 @@ def test_pending_signup_can_resume_after_closing_the_page(signup):
     assert len(mail.outbox) == 1
 
 
+def test_mismatched_registration_passwords_do_not_create_an_account_or_send_a_code(settings):
+    settings.EMAIL_VERIFICATION_REQUIRED = True
+    settings.MAILERS = {"default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}}
+    response = APIClient().post("/api/auth/register", {
+        "email": "confirm@example.test",
+        "password": "LocalTest!8wQ4",
+        "confirm_password": "different",
+    }, format="json")
+
+    assert response.status_code == 400
+    assert "confirm_password" in response.data
+    assert not get_user_model().objects.filter(email="confirm@example.test").exists()
+    assert not mail.outbox
+
+
 def test_expired_code_and_resend_cooldown(signup):
     from .models import EmailVerification
 
@@ -100,8 +115,19 @@ def test_forgot_password_uses_a_one_time_code_and_revokes_old_tokens(settings):
     assert len(mail.outbox) == 1
     code = re.search(r"\b\d{6}\b", mail.outbox[0].body).group()
     challenge = start.data["challenge"]
-    payload = {"challenge": challenge, "code": code, "password": "ChangedPassword!84p"}
+    password = "ChangedPassword!84p"
+    assert client.post("/api/auth/reset-password", {
+        "challenge": challenge, "code": code, "password": password,
+    }, format="json").status_code == 400
     assert client.post("/api/auth/verify-email", {"challenge": challenge, "code": code}, format="json").status_code == 400
+    wrong = "000000" if code != "000000" else "111111"
+    assert client.post("/api/auth/verify-reset-code", {"challenge": challenge, "code": wrong}, format="json").status_code == 400
+    check = client.post("/api/auth/verify-reset-code", {"challenge": challenge, "code": code}, format="json")
+    assert check.status_code == 200
+    assert client.post("/api/auth/verify-reset-code", {"challenge": challenge, "code": code}, format="json").status_code == 400
+    assert user.check_password(credentials["password"])
+    payload = {"challenge": challenge, "reset_token": check.data["reset_token"], "password": password, "confirm_password": password}
+    assert client.post("/api/auth/reset-password", {**payload, "confirm_password": "different"}, format="json").status_code == 400
     assert client.post("/api/auth/reset-password", payload, format="json").status_code == 204
     assert client.post("/api/auth/reset-password", payload, format="json").status_code == 400
     assert client.post("/api/auth/login", credentials, format="json").status_code == 401

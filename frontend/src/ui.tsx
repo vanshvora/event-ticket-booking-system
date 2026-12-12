@@ -69,16 +69,23 @@ export function Artwork({ event, eager = false }: { event: Event; eager?: boolea
 }
 
 export function EventCard({ event }: { event: Event }) {
-  return <Link className="event-card" to={`/events/${event.id}`}>
-    <Artwork event={event} />
-    <div className="event-card-info">
-      <div className="event-date">{shortDate(event.starts_at)}</div>
-      <div className="min-w-0">
-        <h3>{event.name}</h3>
-        <p>{event.venue}</p>
-        <p className="event-price">{event.seats_available ? priceOf(event.ticket_price) : 'Sold out'}</p>
+  const detailsPath = `/events/${event.id}`
+  const bookLabel = `Book ${event.name}`
+  return <article className="event-card">
+    <Link className="event-card-details" to={detailsPath}>
+      <Artwork event={event} />
+      <div className="event-card-info">
+        <div className="event-date">{shortDate(event.starts_at)}</div>
+        <div className="min-w-0">
+          <h3>{event.name}</h3>
+          <p>{event.venue}</p>
+          <p className="event-price">{event.seats_available ? priceOf(event.ticket_price) : 'Sold out'}</p>
+        </div>
+        <ArrowUpRight size={20} aria-hidden="true" />
       </div>
-      <ArrowUpRight size={20} aria-hidden="true" />
-    </div>
-  </Link>
+    </Link>
+    {isAvailable(event)
+      ? <Link className="button button-accent event-book" to={detailsPath} aria-label={bookLabel}>Book</Link>
+      : <button className="button button-outline event-book" type="button" aria-label={bookLabel} disabled>Book</button>}
+  </article>
 }

@@ -3,6 +3,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework import status
 from rest_framework.generics import CreateAPIView, GenericAPIView, RetrieveAPIView
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
@@ -14,7 +15,7 @@ from .serializers import (
     CurrentAccountSerializer, ForgotPasswordSerializer, LoginSerializer, PasswordAwareRefreshSerializer,
     RegistrationSerializer, ResetPasswordSerializer, VerificationChallengeSerializer, VerifyEmailSerializer,
 )
-from .verification import confirm, issue_for, resend, start_password_reset
+from .verification import confirm, issue_for, resend, reset_password, start_password_reset, verify_reset_code
 
 
 class VerifiedSignupThrottle(AnonRateThrottle):
@@ -39,6 +40,8 @@ class RegistrationView(CreateAPIView):
         if not settings.EMAIL_VERIFICATION_REQUIRED:
             return super().create(request, *args, **kwargs)
         email, password = request.data.get("email"), request.data.get("password")
+        if request.data.get("confirm_password", password) != password:
+            raise ValidationError({"confirm_password": "The passwords don’t match."})
         if isinstance(email, str) and isinstance(password, str):
             pending = EmailVerification.objects.select_related("user").filter(
                 user__email=get_user_model().objects.normalize_email(email.strip()),
@@ -119,8 +122,21 @@ class ResetPasswordView(GenericAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        confirm(data["challenge"], data["code"], password=data["password"])
+        reset_password(data["challenge"], data["reset_token"], data["password"])
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class VerifyResetCodeView(GenericAPIView):
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
+    serializer_class = VerifyEmailSerializer
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        token = verify_reset_code(data["challenge"], data["code"])
+        return Response({"reset_token": token})
 
 
 class CurrentAccountView(RetrieveAPIView):

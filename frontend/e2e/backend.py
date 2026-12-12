@@ -20,7 +20,7 @@ with TemporaryDirectory(prefix="afterhours-e2e-") as directory:
     settings.MAILERS = {
         "default": {
             "BACKEND": "django.core.mail.backends.filebased.EmailBackend",
-            "OPTIONS": {"file_path": str(Path(".npm-cache/e2e-mail").resolve())},
+            "OPTIONS": {"file_path": os.environ["AFTERHOURS_E2E_MAILBOX"]},
         },
     }
     django.setup()

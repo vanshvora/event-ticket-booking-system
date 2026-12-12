@@ -23,7 +23,7 @@ The build gathers Django's static assets. Startup runs Django migrations against
 
 ## Authentication email
 
-Verify an Afterhours sender in Brevo. In Render, set `BREVO_API_KEY` as a secret, set `AFTERHOURS_EMAIL_FROM` to the verified sender address, and set `EMAIL_VERIFICATION_REQUIRED=True` to require email confirmation for new accounts. Password reset also uses Brevo. Ordinary sign-in continues to use email and password. Existing users keep their accounts and roles, but must sign in again once the password-bound token policy is deployed.
+Verify an Afterhours sender in Brevo. In Render, set `BREVO_API_KEY` as a secret, set `AFTERHOURS_EMAIL_FROM` to the verified sender address, and set `EMAIL_VERIFICATION_REQUIRED=True` to require email confirmation for new accounts. Password recovery verifies the emailed code first, then allows the account holder to choose a new password using a short-lived, single-use reset token. Ordinary sign-in continues to use email and password. Existing users keep their accounts and roles, but must sign in again once the password-bound token policy is deployed.
 
 For local development, enable `EMAIL_VERIFICATION_REQUIRED=True` in `backend/.env` and leave `BREVO_API_KEY` unset to read test codes in the Django terminal. Never use the local console delivery mode in production.
 

@@ -8,6 +8,7 @@ export default function ForgotPassword() {
   const { api } = useSession()
   const [email, setEmail] = useState('')
   const [challenge, setChallenge] = useState('')
+  const [resetToken, setResetToken] = useState('')
   const [done, setDone] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -21,6 +22,7 @@ export default function ForgotPassword() {
     try {
       const result = await api.forgotPassword(email.trim())
       setChallenge(result.challenge)
+      setResetToken('')
       setNotice('If an active account uses that email, a reset code will arrive shortly.')
     } catch (failure) {
       setError(messageOf(failure))
@@ -37,7 +39,8 @@ export default function ForgotPassword() {
     }
     const form = new FormData(event.currentTarget)
     const password = String(form.get('password'))
-    if (password !== form.get('confirmation')) {
+    const confirmation = String(form.get('confirmation'))
+    if (resetToken && password !== confirmation) {
       setError('The passwords don’t match.')
       return
     }
@@ -45,9 +48,15 @@ export default function ForgotPassword() {
     setError('')
     setNotice('')
     try {
-      await api.resetPassword(challenge, String(form.get('code')), password)
-      setChallenge('')
-      setDone(true)
+      if (resetToken) {
+        await api.resetPassword(challenge, resetToken, password, confirmation)
+        setChallenge('')
+        setResetToken('')
+        setDone(true)
+      } else {
+        const result = await api.verifyResetCode(challenge, String(form.get('code')))
+        setResetToken(result.reset_token)
+      }
     } catch (failure) {
       setError(messageOf(failure))
     } finally {
@@ -60,19 +69,25 @@ export default function ForgotPassword() {
     <div className="auth-form">
       <h1>{done ? 'Password updated' : 'Reset your password'}</h1>
       {done ? <p>Your old sessions have ended. Sign in with your new password.</p> : <>
-        <p>{challenge ? 'Enter the code from your email and choose a new password.' : 'Enter the email address you use for Afterhours.'}</p>
+        <p>{resetToken ? 'Code verified. Choose a new password.' : challenge ? 'Enter the six-digit code from your email.' : 'Enter the email address you use for Afterhours.'}</p>
         <form onSubmit={(event) => void submit(event)} className="field-stack">
           <fieldset disabled={busy} className="field-stack">
-            {challenge ? <>
-              <label>Reset code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
+            {resetToken ? <>
               <label>New password<input name="password" type="password" autoComplete="new-password" minLength={8} required /></label>
               <label>Confirm new password<input name="confirmation" type="password" autoComplete="new-password" minLength={8} required /></label>
-            </> : <label>Email<input value={email} onChange={(event) => setEmail(event.target.value)} type="email"
-              autoComplete="email" maxLength={254} required /></label>}
+            </> : challenge
+              ? <label>Reset code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
+              : <label>Email<input value={email} onChange={(event) => setEmail(event.target.value)} type="email"
+                autoComplete="email" maxLength={254} required /></label>}
             <Feedback>{notice}</Feedback>
             <Feedback error>{error}</Feedback>
-            <button type="submit" className="button button-accent">{busy ? 'Please wait…' : challenge ? 'Save new password' : 'Send reset code'}</button>
-            {challenge && <button type="button" className="text-link justify-self-start" onClick={() => void requestCode()}>Request another code</button>}
+            <button type="submit" className="button button-accent">{busy ? 'Please wait…' : resetToken ? 'Save new password' : challenge ? 'Verify code' : 'Send reset code'}</button>
+            {challenge && !resetToken && <button type="button" className="text-link justify-self-start" onClick={() => void requestCode()}>Request another code</button>}
+            {resetToken && <button type="button" className="text-link justify-self-start" onClick={() => {
+              setChallenge('')
+              setResetToken('')
+              setError('')
+            }}>Start over</button>}
           </fieldset>
         </form>
       </>}

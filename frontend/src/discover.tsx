@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowDown, ArrowUpRight, Search, SlidersHorizontal } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import type { Filters } from './api'
+import type { Event, Filters } from './api'
 import { useSession } from './session'
 import { Empty, EventCard, Feedback, useRemote } from './ui'
 
@@ -26,6 +26,16 @@ function Hero({ signedIn }: { signedIn: boolean }) {
   </section>
 }
 
+function filterChoices(events: Event[], field: 'venue' | 'category') {
+  const choices = new Map<string, string>()
+  for (const event of events) {
+    const label = event[field].trim()
+    const key = label.toLowerCase()
+    if (label && !choices.has(key)) choices.set(key, label)
+  }
+  return Array.from(choices.values()).sort((left, right) => left.localeCompare(right))
+}
+
 function EventBrowser() {
   const { api } = useSession()
   const [filters, setFilters] = useState<Filters>({})
@@ -34,15 +44,24 @@ function EventBrowser() {
     const timer = window.setTimeout(() => setDebounced(filters), 250)
     return () => window.clearTimeout(timer)
   }, [filters])
-  const load = useCallback(() => api.events(debounced), [api, debounced])
+  const load = useCallback(async () => {
+    const [catalogue, matches] = await Promise.all([api.events(), api.events(debounced)])
+    const venue = debounced.venue?.toLowerCase()
+    return {
+      events: venue ? matches.filter((event) => event.venue.trim().toLowerCase() === venue) : matches,
+      venues: filterChoices(catalogue, 'venue'),
+      categories: filterChoices(catalogue, 'category'),
+    }
+  }, [api, debounced])
   const { data, loading, error, reload } = useRemote(load)
+  const events = data?.events
   const active = Object.values(filters).some((value) => value?.trim())
   const change = (name: keyof Filters, value: string) => setFilters((before) => ({ ...before, [name]: value }))
 
   return <section className="catalog content-width" aria-labelledby="catalog-title">
     <div className="section-title">
       <h2 id="catalog-title">Upcoming events</h2>
-      {data && !loading && !error && <p aria-live="polite">{data.length} {data.length === 1 ? 'event' : 'events'}</p>}
+      {events && !loading && !error && <p aria-live="polite">{events.length} {events.length === 1 ? 'event' : 'events'}</p>}
     </div>
     <form role="search" onSubmit={(event) => event.preventDefault()}>
       <div className="search-row">
@@ -57,22 +76,32 @@ function EventBrowser() {
       <details className="filters">
         <summary><SlidersHorizontal size={17} aria-hidden="true" /> More filters</summary>
         <div className="filter-fields">
-          <label>Venue<input value={filters.venue || ''} onChange={(event) => change('venue', event.target.value)} /></label>
-          <label>Category<input value={filters.category || ''} onChange={(event) => change('category', event.target.value)} /></label>
+          <label>Venue
+            <select value={filters.venue || ''} onChange={(event) => change('venue', event.target.value)}>
+              <option value="">All venues</option>
+              {data?.venues.map((venue) => <option key={venue} value={venue}>{venue}</option>)}
+            </select>
+          </label>
+          <label>Category
+            <select value={filters.category || ''} onChange={(event) => change('category', event.target.value)}>
+              <option value="">All categories</option>
+              {data?.categories.map((category) => <option key={category} value={category}>{category}</option>)}
+            </select>
+          </label>
           <label>From date<input type="date" value={filters.date_from || ''} onChange={(event) => change('date_from', event.target.value)} /></label>
           <label>To date<input type="date" value={filters.date_to || ''} onChange={(event) => change('date_to', event.target.value)} /></label>
-          <label>Min price<input type="number" min="0" step=".01" value={filters.min_price || ''} onChange={(event) => change('min_price', event.target.value)} /></label>
-          <label>Max price<input type="number" min="0" step=".01" value={filters.max_price || ''} onChange={(event) => change('max_price', event.target.value)} /></label>
+          <label>Min price<input type="number" min="0" step=".01" placeholder="e.g. 500" value={filters.min_price || ''} onChange={(event) => change('min_price', event.target.value)} /></label>
+          <label>Max price<input type="number" min="0" step=".01" placeholder="e.g. 2000" value={filters.max_price || ''} onChange={(event) => change('max_price', event.target.value)} /></label>
         </div>
       </details>
     </form>
     <div aria-busy={loading}>
       {error && <Feedback error>{error} <button className="text-link" onClick={reload}>Try again</button></Feedback>}
       {loading && !data && <p className="loading" role="status">Loading events…</p>}
-      {!loading && !error && data?.length === 0 && <Empty title={active ? 'No matching events' : 'No upcoming events yet'}>
+      {!loading && !error && events?.length === 0 && <Empty title={active ? 'No matching events' : 'No upcoming events yet'}>
         <p>{active ? 'Try a different name, venue, category, date or price.' : 'New events will appear here when they’re added.'}</p>
       </Empty>}
-      {!error && Boolean(data?.length) && <div className="event-grid">{data?.map((event) => <EventCard key={event.id} event={event} />)}</div>}
+      {!error && Boolean(events?.length) && <div className="event-grid">{events?.map((event) => <EventCard key={event.id} event={event} />)}</div>}
     </div>
   </section>
 }

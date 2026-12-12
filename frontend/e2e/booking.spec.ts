@@ -2,11 +2,12 @@ import { expect, test } from '@playwright/test'
 import { readdir, readFile } from 'node:fs/promises'
 
 async function mailedCode(email: string, subject: string) {
-  const mailbox = '.npm-cache/e2e-mail'
+  const mailbox = process.env.AFTERHOURS_E2E_MAILBOX
+  if (!mailbox) throw new Error('The browser test mailbox is not configured.')
   let code: string | undefined
   await expect.poll(async () => {
     const files = await readdir(mailbox).catch(() => [])
-    for (const file of files.reverse()) {
+    for (const file of files.sort().reverse()) {
       const mail = await readFile(`${mailbox}/${file}`, 'utf8')
       if (mail.includes(`To: ${email}`) && mail.includes(`Subject: ${subject}`)) {
         code = mail.match(/code is (\d{6})/)?.[1]
@@ -18,7 +19,7 @@ async function mailedCode(email: string, subject: string) {
   return code!
 }
 
-test('a buyer can find, book and cancel an event created by staff', async ({ page }) => {
+test('a buyer can find, book and cancel an event created by staff', async ({ page, request }) => {
   const future = new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 16)
   const code = `LIVE-${Date.now()}`
   await page.goto('/')
@@ -45,6 +46,19 @@ test('a buyer can find, book and cancel an event created by staff', async ({ pag
   await page.getByLabel('Event name').fill('Blue Room Jazz Live')
   await page.getByRole('button', { name: 'Save event' }).click()
   await expect(page.getByText('Blue Room Jazz Live', { exact: true })).toBeVisible()
+  const staffLogin = await request.post('/api/auth/login', {
+    data: { email: 'staff@afterhours.test', password: 'StaffE2e!5724' },
+  })
+  expect(staffLogin.ok()).toBeTruthy()
+  const { access } = await staffLogin.json()
+  const nearbyEvent = await request.post('/api/events', {
+    headers: { Authorization: `Bearer ${access}` },
+    data: {
+      event_code: `${code}-OTHER`, name: 'Annex Night', venue: 'Blue Room Annex', category: 'Jazz',
+      starts_at: `${future}:00+05:30`, ticket_price: '24.00', seats_available: 0,
+    },
+  })
+  expect(nearbyEvent.status()).toBe(201)
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/#\/$/)
 
@@ -52,15 +66,26 @@ test('a buyer can find, book and cancel an event created by staff', async ({ pag
   const buyerEmail = `buyer-${code}@afterhours.test`
   await page.getByLabel('Email').fill(buyerEmail)
   await page.getByLabel('Password', { exact: true }).fill('Drums!Buyer9624')
+  await page.getByLabel('Confirm password', { exact: true }).fill('Drums!Buyer9624')
   await page.getByRole('button', { name: 'Create account' }).click()
   await page.getByLabel('Verification code').fill(await mailedCode(buyerEmail, 'Your Afterhours email verification code'))
   await page.getByRole('button', { name: 'Verify email' }).click()
   await expect(page.getByRole('link', { name: 'My bookings' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Manage events' })).toHaveCount(0)
+  await page.getByText('More filters', { exact: true }).click()
+  await expect(page.getByLabel('Min price')).toHaveAttribute('placeholder', 'e.g. 500')
+  await expect(page.getByLabel('Max price')).toHaveAttribute('placeholder', 'e.g. 2000')
+  await expect(page.getByRole('heading', { name: 'Annex Night' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Book Annex Night' })).toBeDisabled()
+  await page.getByRole('combobox', { name: 'Venue' }).selectOption({ label: 'Blue Room' })
+  await page.getByRole('combobox', { name: 'Category' }).selectOption({ label: 'Jazz' })
+  await expect(page.getByRole('heading', { name: 'Annex Night' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Blue Room Jazz Live' })).toBeVisible()
+  await page.getByRole('button', { name: 'Clear filters' }).click()
   const results = page.waitForResponse((response) => response.url().includes('/api/events/search?name=Blue+Room'))
   await page.getByRole('searchbox', { name: 'Search by name' }).fill('Blue Room')
   expect((await results).status()).toBe(200)
-  await page.getByRole('link', { name: /Blue Room Jazz Live/ }).click()
+  await page.getByRole('link', { name: 'Book Blue Room Jazz Live' }).click()
   await page.getByLabel('Ticket quantity').fill('2')
   await page.getByRole('button', { name: 'Confirm booking' }).click()
   await expect(page.getByRole('heading', { name: 'Booking confirmed' })).toBeVisible()
@@ -85,6 +110,8 @@ test('forgot password emails a code and lets staff sign in again without an OTP'
   await page.getByLabel('Email').fill(email)
   await page.getByRole('button', { name: 'Send reset code' }).click()
   await page.getByLabel('Reset code').fill(await mailedCode(email, 'Your Afterhours password reset code'))
+  await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Verify code' }).click()
   await page.getByLabel('New password', { exact: true }).fill(password)
   await page.getByLabel('Confirm new password').fill(password)
   await page.getByRole('button', { name: 'Save new password' }).click()

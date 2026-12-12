@@ -106,6 +106,7 @@ def _rotate(challenge):
         failed_attempts=0,
         sends=1 if elapsed >= timedelta(days=1) else F("sends") + 1,
         consumed_at=None,
+        reset_token_digest="",
     )
     if not changed:
         raise Throttled(wait=60)
@@ -143,30 +144,51 @@ def start_password_reset(email):
     return challenge.pk
 
 
-def confirm(challenge_id, code, *, password=None):
-    signup = password is None
-    purpose = EmailVerification.Purpose.SIGNUP if signup else EmailVerification.Purpose.RESET
+def confirm(challenge_id, code):
+    return _consume_code(challenge_id, code, EmailVerification.Purpose.SIGNUP)
+
+
+def verify_reset_code(challenge_id, code):
+    token = secrets.token_urlsafe(32)
+    _consume_code(challenge_id, code, EmailVerification.Purpose.RESET, token=token)
+    return token
+
+
+def _consume_code(challenge_id, code, purpose, *, token=None):
     now = timezone.now()
     usable = EmailVerification.objects.filter(
         pk=challenge_id, purpose=purpose, consumed_at__isnull=True, expires_at__gt=now,
         failed_attempts__lt=MAX_ATTEMPTS
     )
+    changes = {"consumed_at": now}
+    if token is not None:
+        changes.update(reset_token_digest=_digest(challenge_id, token), expires_at=now + CODE_LIFETIME)
     with transaction.atomic():
-        used = usable.filter(code_digest=_digest(challenge_id, code)).update(consumed_at=now)
+        used = usable.filter(code_digest=_digest(challenge_id, code)).update(**changes)
         if used:
             account = EmailVerification.objects.select_related("user").get(pk=challenge_id).user
-            if signup:
+            if purpose == EmailVerification.Purpose.SIGNUP:
                 account.is_active = True
                 account.save(update_fields=["is_active"])
-            else:
-                if not account.is_active:
-                    raise ValidationError({"code": "This reset is no longer available."})
-                try:
-                    password_validation.validate_password(password, user=account)
-                except DjangoValidationError as error:
-                    raise ValidationError({"password": error.messages}) from error
-                account.set_password(password)
-                account.save(update_fields=["password"])
             return account
         usable.update(failed_attempts=F("failed_attempts") + 1)
     raise ValidationError({"code": "This code is incorrect, expired, or locked. Request a new code and try again."})
+
+
+@transaction.atomic
+def reset_password(challenge_id, token, password):
+    used = EmailVerification.objects.filter(
+        pk=challenge_id, purpose=EmailVerification.Purpose.RESET, consumed_at__isnull=False,
+        expires_at__gt=timezone.now(), reset_token_digest=_digest(challenge_id, token),
+    ).update(reset_token_digest="")
+    if not used:
+        raise ValidationError({"reset_token": "This reset has expired or already been used. Request a new code."})
+    account = EmailVerification.objects.select_related("user").get(pk=challenge_id).user
+    if not account.is_active:
+        raise ValidationError({"reset_token": "This reset is no longer available."})
+    try:
+        password_validation.validate_password(password, user=account)
+    except DjangoValidationError as error:
+        raise ValidationError({"password": error.messages}) from error
+    account.set_password(password)
+    account.save(update_fields=["password"])

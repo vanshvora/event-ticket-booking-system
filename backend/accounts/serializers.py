@@ -13,11 +13,12 @@ User = get_user_model()
 
 class RegistrationSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, trim_whitespace=False)
+    confirm_password = serializers.CharField(write_only=True, trim_whitespace=False, required=False)
     duplicate_email_message = "A user with this email address already exists."
 
     class Meta:
         model = User
-        fields = ("id", "email", "first_name", "last_name", "password")
+        fields = ("id", "email", "first_name", "last_name", "password", "confirm_password")
         # Check uniqueness after applying the user manager's normalization.
         extra_kwargs = {"email": {"validators": []}}
 
@@ -28,6 +29,8 @@ class RegistrationSerializer(serializers.ModelSerializer):
         return email
 
     def validate(self, attrs):
+        if attrs.pop("confirm_password", attrs["password"]) != attrs["password"]:
+            raise serializers.ValidationError({"confirm_password": "The passwords don’t match."})
         account = User(
             email=attrs["email"],
             first_name=attrs.get("first_name", ""),
@@ -90,8 +93,15 @@ class ForgotPasswordSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=254)
 
 
-class ResetPasswordSerializer(VerifyEmailSerializer):
+class ResetPasswordSerializer(VerificationChallengeSerializer):
+    reset_token = serializers.RegexField(r"^[A-Za-z0-9_-]{43}$", min_length=43, max_length=43)
     password = serializers.CharField(write_only=True, trim_whitespace=False)
+    confirm_password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        if attrs["password"] != attrs["confirm_password"]:
+            raise serializers.ValidationError({"confirm_password": "The passwords don’t match."})
+        return attrs
 
 
 class CurrentAccountSerializer(serializers.ModelSerializer):

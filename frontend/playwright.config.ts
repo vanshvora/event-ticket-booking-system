@@ -1,4 +1,7 @@
 import { defineConfig } from '@playwright/test'
+import { resolve } from 'node:path'
+
+process.env.AFTERHOURS_E2E_MAILBOX ??= resolve('.npm-cache', `e2e-mail-${process.pid}-${Date.now()}`)
 
 export default defineConfig({
   testDir: './e2e',
